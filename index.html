@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>myDV 影片索引</title>
-<meta name="description" content="myDV 影片索引：線上觀看並撰寫時間點筆記">
-<meta property="og:title" content="myDV 影片索引">
+<title>隨選視訊Mod</title>
+<meta name="description" content="隨選視訊Mod：線上觀看並撰寫時間點筆記">
+<meta property="og:title" content="隨選視訊Mod">
 <meta property="og:description" content="線上觀看並撰寫時間點筆記">
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>">
@@ -63,8 +63,8 @@
 <script>
 (function () {
   /* ======== 設定：換成你的 Apps Script 部署網址（/exec 結尾） ======== */
-  var EXEC_URL = 'https://script.google.com/macros/s/AKfycbx03qfpSVuuRjYqpMOc8Qe6r5JWaFqJOuwMrallo7C5wShpA1ae51ibSi6X0DubLm9DZw/exec';
-  var SITE_TITLE = 'myDV 影片索引';
+  var EXEC_URL = 'https://script.google.com/macros/s/請替換成你的部署ID/exec';
+  var SITE_TITLE = '隨選視訊Mod';     // 載入前的暫用標題，之後會改用後台設定的網站標題
   var SLOW_MS = 15000;                // 超過這個時間還沒就緒，就顯示排除問題說明
   /* =================================================================== */
 
@@ -76,20 +76,28 @@
     return;
   }
 
-  // 1) 讀取網址上的 ?v=影片ID（也支援 #v=），轉交給 Apps Script
+  // 1) 讀取網址上的 ?lib=影片庫ID&v=影片ID（也支援 #v=），轉交給 Apps Script
+  var LIB_RE = /^[A-Za-z0-9_-]{2,40}$/;
   var params = new URLSearchParams(location.search);
-  var hashV = new URLSearchParams(location.hash.slice(1)).get('v');
-  var v = params.get('v') || hashV || '';
+  var hash = new URLSearchParams(location.hash.slice(1));
+  var v = params.get('v') || hash.get('v') || '';
+  var lib = params.get('lib') || hash.get('lib') || '';
   if (!ID_RE.test(v)) v = '';
+  if (!LIB_RE.test(lib)) lib = '';
 
-  function execUrl(id) { return EXEC_URL + (id ? '?v=' + encodeURIComponent(id) : ''); }
-  document.getElementById('openNew').href = execUrl(v);
+  function execUrl(id, libId) {
+    var q = [];
+    if (libId) q.push('lib=' + encodeURIComponent(libId));
+    if (id) q.push('v=' + encodeURIComponent(id));
+    return EXEC_URL + (q.length ? '?' + q.join('&') : '');
+  }
+  document.getElementById('openNew').href = execUrl(v, lib);
 
   // 2) 建立 iframe（不加 sandbox：Apps Script 自己的多層 iframe 需要 scripts／same-origin／popups 等權限）
   var frame = document.createElement('iframe');
   frame.id = 'app';
   frame.title = SITE_TITLE;
-  frame.src = execUrl(v);
+  frame.src = execUrl(v, lib);
   frame.setAttribute('allow', 'fullscreen; autoplay; encrypted-media; picture-in-picture; clipboard-write');
   frame.setAttribute('allowfullscreen', '');
   frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
@@ -104,15 +112,21 @@
     var d = e.data;
     if (!d || d.source !== 'mydv') return;
 
-    if (d.type === 'ready' || d.type === 'error') hideOverlay();
-    if (d.type === 'video' && ID_RE.test(d.id || '')) {
-      // 同步網址，可直接複製分享；用 replaceState 不污染上一頁紀錄
+    if (typeof d.title === 'string' && d.title) SITE_TITLE = d.title.slice(0, 80);
+    if (d.type === 'ready' || d.type === 'error') {
+      hideOverlay();
+      if (!new URLSearchParams(location.search).get('v')) document.title = SITE_TITLE;
+    }
+    if ((d.type === 'video' || d.type === 'library') && (!d.lib || LIB_RE.test(d.lib))) {
+      // 同步網址（影片庫＋影片），可直接複製分享；用 replaceState 不污染上一頁紀錄
       var url = new URL(location.href);
-      url.searchParams.set('v', d.id);
+      var id = ID_RE.test(d.id || '') ? d.id : '';
+      if (d.lib) url.searchParams.set('lib', d.lib); else url.searchParams.delete('lib');
+      if (id) url.searchParams.set('v', id); else url.searchParams.delete('v');
       url.hash = '';
       history.replaceState(null, '', url);
-      document.title = (d.name ? String(d.name).replace(/\.[^.]+$/, '') + ' – ' : '') + SITE_TITLE;
-      document.getElementById('openNew').href = execUrl(d.id);
+      if (d.type === 'video') document.title = (d.name ? String(d.name).replace(/\.[^.]+$/, '') + ' – ' : '') + SITE_TITLE;
+      document.getElementById('openNew').href = execUrl(id, d.lib || '');
     }
   });
 
